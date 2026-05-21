@@ -1,73 +1,126 @@
-package com.example.demo.service;
+package com.example.demo.controller;
 
 import com.example.demo.Faculty;
-import com.example.demo.Student;
-import com.example.demo.Repository.FacultyRepository;
-import com.example.demo.Repository.StudentRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Service;
-import java.util.List;
-import java.util.Optional;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.http.*;
 
-@Service
-public class StudentService {
-    private final StudentRepository studentRepository;
-    private final FacultyRepository facultyRepository; // ← добавить поле
+import static org.assertj.core.api.Assertions.assertThat;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@DisplayName("Задание 1: Интеграционные тесты FacultyController с TestRestTemplate")
+class FacultyControllerTestRestTemplateTest {
+
+    @LocalServerPort
+    private int port;
 
     @Autowired
-    public StudentService(StudentRepository studentRepository, FacultyRepository facultyRepository) { // ← добавить параметр
-        this.studentRepository = studentRepository;
-        this.facultyRepository = facultyRepository;
+    private TestRestTemplate restTemplate;
+
+    private String baseUrl;
+    private Faculty testFaculty;
+
+    @BeforeEach
+    void setUp() {
+        baseUrl = "http://localhost:" + port + "/faculties";
+        testFaculty = new Faculty("Гриффиндор", "красный");
     }
 
-    public Student createStudent(Student student) {
-        return studentRepository.save(student);
+    @Test
+    @DisplayName("POST /faculties - создание факультета")
+    void createFaculty_ShouldReturnCreatedFaculty() {
+        ResponseEntity<Faculty> response = restTemplate.postForEntity(baseUrl, testFaculty, Faculty.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().getId()).isNotNull();
     }
 
-    public Optional<Student> getStudent(Long id) {
-        return studentRepository.findById(id);
+    @Test
+    @DisplayName("GET /faculties - получение всех факультетов")
+    void getAllFaculties_ShouldReturnListOfFaculties() {
+        restTemplate.postForEntity(baseUrl, testFaculty, Faculty.class);
+
+        ResponseEntity<Faculty[]> response = restTemplate.getForEntity(baseUrl, Faculty[].class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isNotNull();
     }
 
-    public List<Student> getAllStudents() {
-        return studentRepository.findAll();
+    @Test
+    @DisplayName("GET /faculties/{id} - получение факультета по ID")
+    void getFacultyById_WhenExists_ShouldReturnFaculty() {
+        ResponseEntity<Faculty> created = restTemplate.postForEntity(baseUrl, testFaculty, Faculty.class);
+        Long id = created.getBody().getId();
+
+        ResponseEntity<Faculty> response = restTemplate.getForEntity(baseUrl + "/" + id, Faculty.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().getId()).isEqualTo(id);
     }
 
-    public Student updateStudent(Long id, Student student) {
-        Student existingStudent = studentRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Student not found"));
-        existingStudent.setName(student.getName());
-        existingStudent.setAge(student.getAge());
-        return studentRepository.save(existingStudent);
+    @Test
+    @DisplayName("GET /faculties/{id} - несуществующий ID возвращает 404")
+    void getFacultyById_WhenNotExists_ShouldReturnNotFound() {
+        ResponseEntity<Faculty> response = restTemplate.getForEntity(baseUrl + "/999", Faculty.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
     }
 
-    public void deleteStudent(Long id) {
-        studentRepository.deleteById(id);
+    @Test
+    @DisplayName("PUT /faculties/{id} - обновление факультета")
+    void updateFaculty_WhenExists_ShouldReturnUpdatedFaculty() {
+        ResponseEntity<Faculty> created = restTemplate.postForEntity(baseUrl, testFaculty, Faculty.class);
+        Long id = created.getBody().getId();
+
+        Faculty updatedFaculty = new Faculty("Слизерин", "зеленый");
+        HttpEntity<Faculty> requestEntity = new HttpEntity<>(updatedFaculty);
+
+        ResponseEntity<Faculty> response = restTemplate.exchange(
+                baseUrl + "/" + id,
+                HttpMethod.PUT,
+                requestEntity,
+                Faculty.class
+        );
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().getName()).isEqualTo("Слизерин");
     }
 
-    public List<Student> findStudentsByName(String name) {
-        return studentRepository.findByName(name);
+    @Test
+    @DisplayName("DELETE /faculties/{id} - удаление факультета")
+    void deleteFaculty_WhenExists_ShouldReturnNoContent() {
+        ResponseEntity<Faculty> created = restTemplate.postForEntity(baseUrl, testFaculty, Faculty.class);
+        Long id = created.getBody().getId();
+
+        ResponseEntity<Void> response = restTemplate.exchange(
+                baseUrl + "/" + id,
+                HttpMethod.DELETE,
+                null,
+                Void.class
+        );
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
     }
 
-    public List<Student> findStudentsByAgeBetween(int min, int max) {
-        return studentRepository.findByAgeBetween(min, max);
-    }
+    @Test
+    @DisplayName("GET /faculties/search - поиск факультета по имени или цвету")
+    void searchFaculties_ShouldReturnFilteredFaculties() {
+        restTemplate.postForEntity(baseUrl, new Faculty("Гриффиндор", "красный"), Faculty.class);
 
-    public List<Student> findStudentsByAgeGreaterThan(int age) {
-        return studentRepository.findByAgeGreaterThan(age);
-    }
+        ResponseEntity<Faculty[]> response = restTemplate.getForEntity(
+                baseUrl + "/search?query=гри",
+                Faculty[].class
+        );
 
-    public Optional<Faculty> getStudentFaculty(Long studentId) {
-        return studentRepository.findById(studentId)
-                .map(Student::getFaculty);
-    }
-
-
-    public Student assignStudentToFaculty(Long studentId, Long facultyId) {
-        Student student = studentRepository.findById(studentId)
-                .orElseThrow(() -> new RuntimeException("Student not found"));
-        Faculty faculty = facultyRepository.findById(facultyId)
-                .orElseThrow(() -> new RuntimeException("Faculty not found"));
-        student.setFaculty(faculty);
-        return studentRepository.save(student);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isNotNull();
     }
 }
